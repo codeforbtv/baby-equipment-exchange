@@ -5,7 +5,7 @@ import { Donation } from '@/models/donation';
 import { IUser } from '@/models/user';
 import { formatReportDate } from '@/utils/formatReportDate';
 import { getStatusChipProps } from '@/utils/statusChipProps';
-import { OrgNameById } from './reportGridColumns';
+import { OrgNameById, requestDefaultStatuses } from './reportGridColumns';
 
 export interface UserReportRow {
     id: string;
@@ -34,6 +34,8 @@ function toDate(value: Timestamp | FieldValue | null | undefined): Date | null {
 
 // Counts come from the donations themselves rather than the user doc's requestedItems /
 // distributedItems arrays: nothing in the app writes those, so they are empty or stale.
+// Returning an item to inventory leaves the requestor on it, so only items still in the
+// request pipeline count; this keeps the Users tab in step with the By Organization default.
 function countByUser(donations: Donation[]): Record<string, { requested: number; distributed: number }> {
     const counts: Record<string, { requested: number; distributed: number }> = {};
     const bump = (id: string | undefined, key: 'requested' | 'distributed') => {
@@ -42,8 +44,8 @@ function countByUser(donations: Donation[]): Record<string, { requested: number;
         counts[id][key] += 1;
     };
     for (const donation of donations) {
-        bump(donation.requestor?.id, 'requested');
-        bump(donation.distributor?.id, 'distributed');
+        if (requestDefaultStatuses.includes(donation.status)) bump(donation.requestor?.id, 'requested');
+        if (donation.status === 'distributed') bump(donation.distributor?.id, 'distributed');
     }
     return counts;
 }

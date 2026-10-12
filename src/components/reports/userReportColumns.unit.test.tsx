@@ -22,7 +22,7 @@ function user(fields: Partial<IUser>): IUser {
 }
 
 function donation(fields: Partial<Donation>): Donation {
-    return { id: 'd', requestor: null, distributor: null, ...fields } as unknown as Donation;
+    return { id: 'd', status: 'requested', requestor: null, distributor: null, ...fields } as unknown as Donation;
 }
 
 describe('buildUserRows', () => {
@@ -38,6 +38,7 @@ describe('buildUserRows', () => {
             donation({ id: 'd2', requestor: { id: 'u1', name: 'A', email: 'a@x' } }),
             donation({
                 id: 'd3',
+                status: 'distributed',
                 requestor: { id: 'u1', name: 'A', email: 'a@x' },
                 distributor: { id: 'u1', name: 'A', email: 'a@x', organization: 'Org' }
             }),
@@ -49,10 +50,23 @@ describe('buildUserRows', () => {
         expect(row.distributedCount).toBe(1);
     });
 
+    test('item returned to inventory no longer counts as requested', () => {
+        // Return to inventory leaves the requestor on the doc; By Organization hides
+        // 'available' items by default, so the Users tab must not count them either.
+        const donations = [
+            donation({ id: 'd1', status: 'available', requestor: { id: 'u1', name: 'A', email: 'a@x' } }),
+            donation({ id: 'd2', status: 'reserved', requestor: { id: 'u1', name: 'A', email: 'a@x' } })
+        ];
+        const [row] = buildUserRows([user({ uid: 'u1' })], {}, donations);
+        expect(row.requestedCount).toBe(1);
+        expect(row.distributedCount).toBe(0);
+    });
+
     test('distributed item still counts as requested by that user', () => {
         const donations = [
             donation({
                 id: 'd1',
+                status: 'distributed',
                 requestor: { id: 'u1', name: 'A', email: 'a@x' },
                 distributor: { id: 'u1', name: 'A', email: 'a@x', organization: 'Org' }
             })
