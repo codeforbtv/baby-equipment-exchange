@@ -6,7 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { useRouter } from 'next/navigation';
 //Components
 import ProtectedAdminRoute from './ProtectedAdminRoute';
-import { Box, Button, FormControl, NativeSelect, TextField, InputLabel } from '@mui/material';
+import { Box, Button, FormControl, FormHelperText, NativeSelect, TextField, InputLabel } from '@mui/material';
 import DonationCardSmall from './DonationCardSmall';
 import Loader from './Loader';
 import CustomDialog from './CustomDialog';
@@ -31,16 +31,22 @@ type ScheduleDropOffProps = {
     setOpenScheduler: Dispatch<SetStateAction<boolean>>;
 };
 
+const NO_CALENDAR = 'none';
+
 const ScheduleDropOff = (props: ScheduleDropOffProps) => {
     const { acceptedDonations, rejectedDonations, setOpenScheduler } = props;
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [isLoadingEvents, setIsLoadingEvents] = useState<boolean>(true);
     const [events, setEvents] = useState<EventType[] | null>(null);
-    const [inviteUrl, setInviteUrl] = useState<string>('');
+    const [calendarChoice, setCalendarChoice] = useState<string>('');
     const [notes, setNotes] = useState<string>('');
     const [isDialogOpen, setIsDialogOpen] = useState<boolean>(false);
 
     const router = useRouter();
+
+    const hasAcceptedDonations = !!acceptedDonations && acceptedDonations.length > 0;
+    const inviteUrl = calendarChoice === NO_CALENDAR ? '' : calendarChoice;
+    const isSendDisabled = hasAcceptedDonations && (isLoadingEvents || calendarChoice === '');
 
     let donorEmail = '';
     let donorName = '';
@@ -58,7 +64,7 @@ const ScheduleDropOff = (props: ScheduleDropOffProps) => {
     };
 
     const handleSelect = (event: ChangeEvent<HTMLSelectElement>) => {
-        setInviteUrl(event.target.value);
+        setCalendarChoice(event.target.value);
     };
 
     const handleInputChange = (event: ChangeEvent<HTMLTextAreaElement>) => setNotes(event.target.value);
@@ -195,10 +201,12 @@ const ScheduleDropOff = (props: ScheduleDropOffProps) => {
                                         name="location"
                                         id="location"
                                         onChange={handleSelect}
-                                        value={inviteUrl}
+                                        value={calendarChoice}
                                         disabled={isLoadingEvents}
                                     >
-                                        <option value="">{isLoadingEvents ? 'Loading calendars...' : 'Send without calendar invite'}</option>
+                                        <option value="" disabled>
+                                            {isLoadingEvents ? 'Loading calendars...' : 'Choose a calendar'}
+                                        </option>
                                         {events &&
                                             events.map((event, index) => {
                                                 if (event.active === true) {
@@ -209,11 +217,15 @@ const ScheduleDropOff = (props: ScheduleDropOffProps) => {
                                                     );
                                                 }
                                             })}
+                                        <option value={NO_CALENDAR}>Send without calendar invite</option>
                                     </NativeSelect>
+                                    {!isLoadingEvents && calendarChoice === '' && (
+                                        <FormHelperText>Choose a calendar, or &quot;Send without calendar invite&quot;, to send.</FormHelperText>
+                                    )}
                                 </FormControl>
                             )}
                             <Box sx={{ marginTop: '2em' }} display={'flex'} gap={2}>
-                                <Button onClick={handleSubmit} variant="contained">
+                                <Button onClick={handleSubmit} variant="contained" disabled={isSendDisabled}>
                                     Send Email
                                 </Button>
                                 <Button variant="outlined" type="button" onClick={() => setOpenScheduler(false)}>
