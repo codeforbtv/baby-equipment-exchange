@@ -6,8 +6,9 @@
 //   node scripts/merge-organizations.mjs --apply --allow-prod
 //   node scripts/merge-organizations.mjs --restore <backup.json> [--allow-prod]
 //   node scripts/merge-organizations.mjs --gcloud-account you@example.com   # auth with a gcloud login instead
+//   node scripts/merge-organizations.mjs --env-file .env.prod.local         # read this env file instead of .env.local
 //
-// Project comes from .env.local. Credentials come from the same service-account fields
+// Project comes from the env file. Credentials come from the same service-account fields
 // src/api/firebaseAdmin.ts uses, or, with --gcloud-account, from that account's gcloud login
 // (~/.config/gcloud/legacy_credentials/<account>/adc.json). The .env.prod.local service account
 // belongs to the dev project and cannot read prod, so prod runs need --gcloud-account.
@@ -59,11 +60,14 @@ const gcloudAccount = argv.includes('--gcloud-account') ? argv[argv.indexOf('--g
 if (argv.includes('--gcloud-account') && !gcloudAccount) fail('--gcloud-account needs an email');
 if (restoreFile && apply) fail('--restore and --apply are exclusive');
 
+const envFile = argv.includes('--env-file') ? argv[argv.indexOf('--env-file') + 1] : '.env.local';
+if (!envFile || envFile.startsWith('--')) fail('--env-file needs a path');
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-dotenv.config({ path: resolve(root, '.env.local') });
+dotenv.config({ path: resolve(root, envFile) });
 
 const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-if (!projectId) fail('NEXT_PUBLIC_FIREBASE_PROJECT_ID missing from .env.local');
+if (!projectId) fail(`NEXT_PUBLIC_FIREBASE_PROJECT_ID missing from ${envFile}`);
 if ((apply || restoreFile) && projectId !== DEV_PROJECT && !allowProd) {
     fail(`refusing to write against ${projectId}; pass --allow-prod if you really mean it`);
 }
@@ -85,7 +89,7 @@ initializeApp({
 });
 const db = getFirestore();
 
-console.log(`project: ${projectId}`);
+console.log(`project: ${projectId} (${envFile})`);
 console.log(`auth: ${gcloudAccount ? `gcloud ${gcloudAccount}` : `service account ${process.env.FIREBASE_CLIENT_EMAIL}`}`);
 console.log(`mode: ${restoreFile ? 'RESTORE' : apply ? 'APPLY' : 'dry-run'}`);
 console.log('');
@@ -250,7 +254,7 @@ async function planRename({ id, name }) {
 
 async function restore(file) {
     const backup = JSON.parse(readFileSync(file, 'utf8'));
-    if (backup.project !== projectId) fail(`backup is for ${backup.project}, .env.local points at ${projectId}`);
+    if (backup.project !== projectId) fail(`backup is for ${backup.project}, ${envFile} points at ${projectId}`);
     const entries = Object.entries(backup.before ?? {});
     if (entries.length === 0) fail('backup has no documents');
     console.log(`restoring ${entries.length} document(s) from ${file} (taken ${backup.ranAt})`);
