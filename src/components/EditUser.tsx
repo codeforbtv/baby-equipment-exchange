@@ -204,7 +204,7 @@ const EditUser = (props: EditUserProps) => {
                     <Box component="form" gap={3} display={'flex'} flexDirection={'column'} className="form--container" onSubmit={handleSubmitUpdatedUser}>
                         <TextField
                             type="text"
-                            label="Display Name"
+                            label="First and Last Name"
                             name="displayName"
                             id="displayName"
                             onChange={(event: React.ChangeEvent<HTMLInputElement>): void => {

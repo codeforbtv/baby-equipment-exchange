@@ -20,7 +20,8 @@ const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function NewAccount() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
-    const [displayName, setDisplayName] = useState<string>('');
+    const [firstName, setFirstName] = useState<string>('');
+    const [lastName, setLastName] = useState<string>('');
     const [email, setEmail] = useState<string>('');
     const [isEmailInUse, setIsEmailInUse] = useState<boolean>(false);
     const [isInvalidEmail, setIsInvalidEmail] = useState<boolean>(false);
@@ -47,7 +48,8 @@ export default function NewAccount() {
     const [orgInputValue, setOrgInputValue] = useState<string>('');
 
     const isDisabled =
-        displayName.length < 1 ||
+        firstName.trim().length < 1 ||
+        lastName.trim().length < 1 ||
         email.length < 1 ||
         password.length < 1 ||
         isInvalidEmail ||
@@ -91,7 +93,7 @@ export default function NewAccount() {
         }
 
         const accountInfo: NewUserAccountInfo = {
-            displayName: displayName,
+            displayName: `${firstName.trim()} ${lastName.trim()}`,
             email: email,
             password: password,
             phoneNumber: phoneNumber,
@@ -183,14 +185,26 @@ export default function NewAccount() {
                             <UserConfirmationDialogue open={openDialog} onClose={handleClose} displayName={confirmedUserName} />
                             <TextField
                                 type="text"
-                                label="Display Name"
-                                name="displayName"
-                                id="displayName"
-                                placeholder="Provide a display name"
+                                label="First Name"
+                                name="firstName"
+                                id="firstName"
+                                autoComplete="given-name"
                                 onChange={(event: React.ChangeEvent<HTMLInputElement>): void => {
-                                    setDisplayName(event.target.value);
+                                    setFirstName(event.target.value);
                                 }}
-                                value={displayName}
+                                value={firstName}
+                                required
+                            />
+                            <TextField
+                                type="text"
+                                label="Last Name"
+                                name="lastName"
+                                id="lastName"
+                                autoComplete="family-name"
+                                onChange={(event: React.ChangeEvent<HTMLInputElement>): void => {
+                                    setLastName(event.target.value);
+                                }}
+                                value={lastName}
                                 required
                             />
                             <TextField
