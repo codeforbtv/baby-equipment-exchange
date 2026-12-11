@@ -35,7 +35,10 @@ const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function Donate() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [donorName, setDonorName] = useState<string>('');
-    const [isValidName, setIsValidName] = useState<boolean>(true);
+    const [firstName, setFirstName] = useState<string>('');
+    const [lastName, setLastName] = useState<string>('');
+    const [isValidFirstName, setIsValidFirstName] = useState<boolean>(true);
+    const [isValidLastName, setIsValidLastName] = useState<boolean>(true);
     const [donorEmail, setDonorEmail] = useState<string>('');
     const [confirmEmail, setConfirmEmail] = useState<string>('');
     const [isInvalidEmail, setIsInvalidEmail] = useState<boolean>(false);
@@ -49,7 +52,7 @@ export default function Donate() {
         usePendingDonationsContext();
     const router = useRouter();
 
-    const isDisabled = emailsDoNotMatch || donorName.length === 0;
+    const isDisabled = emailsDoNotMatch || firstName.trim().length === 0 || lastName.trim().length === 0;
 
     const handleClose = () => {
         signOutUser();
@@ -62,12 +65,18 @@ export default function Donate() {
         setPendingDonorName('');
         localStorage.removeItem('donorEmail');
         localStorage.removeItem('donorName');
+        setFirstName('');
+        setLastName('');
+        setIsValidFirstName(true);
+        setIsValidLastName(true);
     };
 
     const handleSave = () => {
-        localStorage.setItem('donorName', donorName);
+        const fullName = `${firstName.trim()} ${lastName.trim()}`;
+        setDonorName(fullName);
+        localStorage.setItem('donorName', fullName);
         localStorage.setItem('donorEmail', donorEmail);
-        setPendingDonorName(donorName);
+        setPendingDonorName(fullName);
         setPendingDonorEmail(donorEmail);
         //Dont open the donation form unless saving name for first time
         if (pendingDonations.length === 0) setShowForm(true);
@@ -203,17 +212,32 @@ export default function Donate() {
                             <Box className="form--container" component="form" gap={3} display={'flex'} flexDirection={'column'} name="">
                                 <TextField
                                     type="text"
-                                    label="Name"
-                                    name="donorName"
-                                    id="donorName"
-                                    placeholder="Your name"
+                                    label="First Name"
+                                    name="firstName"
+                                    id="firstName"
+                                    autoComplete="given-name"
                                     onChange={(event: React.ChangeEvent<HTMLInputElement>): void => {
-                                        setDonorName(event.target.value);
+                                        setFirstName(event.target.value);
                                     }}
-                                    onBlur={() => setIsValidName(donorName.length > 0)}
-                                    error={!isValidName}
-                                    helperText={!isValidName && 'Name is required'}
-                                    value={donorName}
+                                    onBlur={() => setIsValidFirstName(firstName.trim().length > 0)}
+                                    error={!isValidFirstName}
+                                    helperText={!isValidFirstName && 'First name is required'}
+                                    value={firstName}
+                                    required
+                                />
+                                <TextField
+                                    type="text"
+                                    label="Last Name"
+                                    name="lastName"
+                                    id="lastName"
+                                    autoComplete="family-name"
+                                    onChange={(event: React.ChangeEvent<HTMLInputElement>): void => {
+                                        setLastName(event.target.value);
+                                    }}
+                                    onBlur={() => setIsValidLastName(lastName.trim().length > 0)}
+                                    error={!isValidLastName}
+                                    helperText={!isValidLastName && 'Last name is required'}
+                                    value={lastName}
                                     required
                                 />
                                 <TextField

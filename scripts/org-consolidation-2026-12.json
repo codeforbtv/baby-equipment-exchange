@@ -1,0 +1,225 @@
+{
+  "renames": [
+    {
+      "id": "tgqUqfKOPqOEoW53FP5W",
+      "from": "Building Bright Futures",
+      "to": "Building Bright Futures (BBF)"
+    },
+    {
+      "id": "NlOwWsiFUHdJQGUYmxAK",
+      "from": "Department of Children and Families",
+      "to": "Department of Children and Families (DCF)"
+    },
+    {
+      "id": "9w62eQ4tOs7LBNY6wQZw",
+      "from": "Franklin County Women for Democracy",
+      "to": "Franklin County Women for Democracy (FCWD)"
+    },
+    {
+      "id": "fGvAb3gfAQrm4EFqBPDU",
+      "from": "Junior League of Champlain Valley",
+      "to": "Junior League of Champlain Valley (JLCV)"
+    },
+    {
+      "id": "Uo81taegHIYx1JbT6HX1",
+      "from": "Lund Family Center",
+      "to": "Lund"
+    },
+    {
+      "id": "cGWdgTAPMreQVbmKyfTD",
+      "from": "Milton Family Child Center",
+      "to": "Milton Family Community Center (MFCC)"
+    },
+    {
+      "id": "P2ixkEVv9bxCtG2LOXJJ",
+      "from": "New North End Food Pantry",
+      "to": "New North End Food Pantry (NNEFP)"
+    },
+    {
+      "id": "MyWrzjJzz1r3BHFCFgc0",
+      "from": "Northeast Kingdom Community Action (NEKCA )",
+      "to": "Northeast Kingdom Community Action (NEKCA)"
+    },
+    {
+      "id": "sJqfBWx7AhmeCjbSYS7z",
+      "from": "Springfield Area Parent Child Center/ Mt Ascutney Pediatrics",
+      "to": "Mt. Ascutney Pediatrics"
+    },
+    {
+      "id": "YlvCBlDSpUylofkv8hG4",
+      "from": "Steps to End Domestic Violence",
+      "to": "Steps to End Domestic Violence (SDV)"
+    },
+    {
+      "id": "WFBRqku7jan1sv5Tcm2r",
+      "from": "Sunrise Family Resource Center Parent Child Center (NEKCA - North)",
+      "to": "Sunrise Family Resource Center"
+    },
+    {
+      "id": "nTyo4ltEFlX1g7yFEgd3",
+      "from": "University of Vermont Medical Center (UVMMC)",
+      "to": "University of Vermont Health"
+    },
+    {
+      "id": "az0VgYfVKlXDrbjzaIlI",
+      "from": "Vermont Family Network",
+      "to": "Vermont Family Network (VFN)"
+    },
+    {
+      "id": "fNWGh4pQz6IZ9CgYsTiq",
+      "from": "Vermont Kin as Parents",
+      "to": "Vermont Kin as Parents (VKAP)"
+    },
+    {
+      "id": "SrqoJvcd4s21v9fd0a22",
+      "from": "Vermont Works for Women",
+      "to": "Vermont Works for Women (VWW)"
+    }
+  ],
+  "merges": [
+    {
+      "spare": "gpRAq3mxfuKL6H5Nkesq",
+      "spareName": "Bridges to Health",
+      "keep": "aS10Y7rgHDz9MTCr1rvw",
+      "keepName": "University of Vermont (UVM)",
+      "program": "Bridges to Health"
+    },
+    {
+      "spare": "t3QaCcKkqMmRM4aZlF4g",
+      "spareName": "Burlington Family Service (DCF)",
+      "keep": "NlOwWsiFUHdJQGUYmxAK",
+      "keepName": "Department of Children and Families (DCF)",
+      "program": "Burlington Family Service"
+    },
+    {
+      "spare": "kPoYy1V15rr18cp0w4Z1",
+      "spareName": "Capstone Community Action Head Start",
+      "keep": "vYXQhKCGSP5No7U5MSPu",
+      "keepName": "Capstone Community Action",
+      "program": "Headstart"
+    },
+    {
+      "spare": "HIcGwyh2KOerBqIuQPB3",
+      "spareName": "Champlain Valley Head Start",
+      "keep": "tVV1H3dm6YgVDch0k1Fc",
+      "keepName": "Champlain Valley Office of Economic Opportunity (CVOEO)",
+      "program": "Early Headstart/Headstart"
+    },
+    {
+      "spare": "JfVoprZxGKmpByDNtZwr",
+      "spareName": "Department of Children and Families/ Families Services Division",
+      "keep": "NlOwWsiFUHdJQGUYmxAK",
+      "keepName": "Department of Children and Families (DCF)",
+      "program": "Family Services Division"
+    },
+    {
+      "spare": "qiw1X7t49uaA9cIMC9rE",
+      "spareName": "Department of Children and Families/Economic Services Division",
+      "keep": "NlOwWsiFUHdJQGUYmxAK",
+      "keepName": "Department of Children and Families (DCF)",
+      "program": "Economic Services Division"
+    },
+    {
+      "spare": "s5zSArnHEtLQNeLmSWGV",
+      "spareName": "Franklin/Grand Isle Community Action",
+      "keep": "tVV1H3dm6YgVDch0k1Fc",
+      "keepName": "Champlain Valley Office of Economic Opportunity (CVOEO)",
+      "program": "Franklin/Grand Isle Community Action"
+    },
+    {
+      "spare": "dQzptKlzL6lyr7XSlF53",
+      "spareName": "GIC Mentoring",
+      "keep": "nbuGUMqPuy3JAsbPm4mr",
+      "keepName": "Grand Isle County Mentoring",
+      "program": ""
+    },
+    {
+      "spare": "RAmLPhAnEJbDUPa2i0sm",
+      "spareName": "Help Me Grow/United Way of Northwest County",
+      "keep": "jby41IzvWpvATkgNTsWa",
+      "keepName": "United Way of Northwest Vermont",
+      "program": "Help Me Grow VT"
+    },
+    {
+      "spare": "5t9zAEk3wa5rNl76Zm1H",
+      "spareName": "Howard Center/Chittenden Clinic",
+      "keep": "YubSdUQ4gEqClWp3yrxW",
+      "keepName": "Howard Center",
+      "program": "Chittenden Clinic"
+    },
+    {
+      "spare": "MTpgHqM197o6Hp4yjn62",
+      "spareName": "Kids A Part (Lund)",
+      "keep": "Uo81taegHIYx1JbT6HX1",
+      "keepName": "Lund",
+      "program": "Kids A Part"
+    },
+    {
+      "spare": "vgZxv1hUF99hTtwAdYRM",
+      "spareName": "MFCC Emergency Food Shelf",
+      "keep": "cGWdgTAPMreQVbmKyfTD",
+      "keepName": "Milton Family Community Center (MFCC)",
+      "program": "Emergency Food Shelf"
+    },
+    {
+      "spare": "bac9WkqxFCtS0PzAMCb3",
+      "spareName": "NEKCA Early Childhood",
+      "keep": "MyWrzjJzz1r3BHFCFgc0",
+      "keepName": "Northeast Kingdom Community Action (NEKCA)",
+      "program": "Early Childhood"
+    },
+    {
+      "spare": "lAWxBtTM2NqMzecHtFyX",
+      "spareName": "NEKCA Early Head Start",
+      "keep": "MyWrzjJzz1r3BHFCFgc0",
+      "keepName": "Northeast Kingdom Community Action (NEKCA)",
+      "program": "Early Headstart/Headstart"
+    },
+    {
+      "spare": "OshtLZYVm2Z4AZYbV2aL",
+      "spareName": "Parent Child Center at Northwestern Counseling and Support Services",
+      "keep": "yL0UyRHIGcLTgx1FwngR",
+      "keepName": "Northwestern Counseling & Support Services (NCSS)",
+      "program": "Parent Child Center"
+    },
+    {
+      "spare": "3hKMCtRgbSmsE4pRW14K",
+      "spareName": "Supportive Services for Veteran Families at UVM",
+      "keep": "aS10Y7rgHDz9MTCr1rvw",
+      "keepName": "University of Vermont (UVM)",
+      "program": "Supportive Services for Veteran Families"
+    },
+    {
+      "spare": "Zl9rylZCsd1CowWNHY1F",
+      "spareName": "UVMMC Women’s Health Initiative",
+      "keep": "nTyo4ltEFlX1g7yFEgd3",
+      "keepName": "University of Vermont Health",
+      "program": "Women's Health Initiative"
+    },
+    {
+      "spare": "12Pt8KXtbonPTE7Ws11F",
+      "spareName": "WIC",
+      "keep": "mWukOVqBqb7O1HtNcn2C",
+      "keepName": "Vermont Department of Health (VDH)",
+      "program": "Women Infants and Children (WIC)"
+    }
+  ],
+  "deletes": [
+    {
+      "id": "Y7TVVcTVmuOejGWlWrBQ",
+      "name": "CVOEO Headstart"
+    },
+    {
+      "id": "dlklocaga2n5AeVq1zEc",
+      "name": "NEKCA HS/EHS"
+    },
+    {
+      "id": "XTxxm0jx8kGzWSHBChgz",
+      "name": "NEKCA North"
+    },
+    {
+      "id": "xW2xS3B82uym0zLmqtAl",
+      "name": "Vermont Law & Graduate School"
+    }
+  ]
+}

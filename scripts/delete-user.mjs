@@ -1,296 +1,158 @@
-// Removes one user account without sending any email: backs up the Users doc, deletes it,
-// then deletes the Auth record. The app's Reject button does the same deletes but also emails
-// the address, which is wrong for test accounts.
+// Removes one user account without sending any email: deletes the Users doc and the Auth record.
+// The app's Reject button does the same deletes but also emails the address, which is wrong for test accounts.
 //
-//   node scripts/delete-user.mjs <uid>                      dry run against the env in .env.local
-//   node scripts/delete-user.mjs <uid> --apply              write
-//   node scripts/delete-user.mjs <uid> --apply --allow-prod required when the env file points at prod
-//   node scripts/delete-user.mjs --restore <backup.json>    show what undoing that run would do; add --apply to do it
-//   --env-file <path>         read this env file instead of .env.local (e.g. .env.prod.local)
-//   --gcloud-account <email>  use that account's gcloud credentials instead of the env service account
-//   --repoint-to <uid>        first move this user's item history to another user, then delete.
-//                             Without it the script refuses when any donation references the user.
+//   node scripts/delete-user.mjs <uid> [--repoint-to <uid>] [target flags]     dry run
+//   node scripts/delete-user.mjs <uid> ... --apply                                write, with an undo file
+//   node scripts/delete-user.mjs --restore <undo.json> [target flags] [--apply]   undo a run
+//   Target flags: see scripts/lib/admin.mjs (--env-file, --allow-prod, --gcloud-account, --emulator, --from-snapshot, --backup-dir).
 //
-// --repoint-to rewrites requestor / distributor {id, name, email} and donorId on Donations, donorId on
-// BulkDonations, requestor {id, name, email} on Orders, and unions distributedItems onto the kept user.
-// Organization snapshots on those records are left alone.
+// --repoint-to first moves this user's item history to another user: requestor / distributor {id, name, email} and
+// donorId on Donations, donorId on BulkDonations, requestor {id, name, email} on Orders, and the user's distributedItems
+// onto the kept user (entries whose item no longer exists are left out). Organization snapshots are left alone.
+// Without it the script refuses when any record references the user.
 //
-// --restore puts back only what the run changed: the rewritten fields, the Users doc, the Auth record
-// (same uid, email, claims). The password is not recoverable; the person uses "Forgot password".
-//
-// Auth calls go through the Identity Toolkit REST API with the project as quota project when
-// --gcloud-account is used, because the Admin SDK's auth calls fail under user credentials.
+// The undo recreates the Auth record first (same uid, email, claims; no password, the person uses "Forgot password"),
+// then puts back the rewritten fields and the Users doc. If the email now belongs to another login, the undo writes nothing.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { resolve, join } from 'node:path';
-import { homedir } from 'node:os';
-import { initializeApp, applicationDefault, cert } from 'firebase-admin/app';
-import { DocumentReference, FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import {
+    Plan,
+    applyPlan,
+    connect,
+    fail,
+    getPath,
+    loadCollections,
+    loginsWithEmail,
+    parseArgs,
+    printWrites,
+    restoreUndo,
+    summarizeWrites
+} from './lib/admin.mjs';
 
-const PROD_PROJECT = 'baby-equipment-exchange';
 const USAGE =
-    'usage: node scripts/delete-user.mjs <uid> [--repoint-to <uid>] [--apply] [--allow-prod] [--env-file <path>] [--gcloud-account <email>]\n' +
-    '       node scripts/delete-user.mjs --restore <backup.json> [--apply] [--allow-prod] [--env-file <path>] [--gcloud-account <email>]';
-const argv = process.argv.slice(2);
-const VALUE_FLAGS = ['--gcloud-account', '--repoint-to', '--env-file', '--restore'];
-
-function fail(msg) {
-    console.error(msg);
-    process.exit(1);
-}
-
-function flagValue(name) {
-    if (!argv.includes(name)) return null;
-    const value = argv[argv.indexOf(name) + 1];
-    if (!value || value.startsWith('--')) fail(`${name} needs a value`);
-    return value;
-}
-
-const uid = argv.find((a, i) => !a.startsWith('--') && !VALUE_FLAGS.includes(argv[i - 1]));
-const apply = argv.includes('--apply');
-const allowProd = argv.includes('--allow-prod');
-const gcloudAccount = flagValue('--gcloud-account');
-const repointTo = flagValue('--repoint-to');
-const restoreFile = flagValue('--restore');
-const envFile = flagValue('--env-file') ?? '.env.local';
-if (!uid && !restoreFile) fail(USAGE);
-if (uid && restoreFile) fail('--restore takes a backup file, not a uid');
+    'usage: node scripts/delete-user.mjs <uid> [--repoint-to <uid>] [--apply] [target flags]\n       node scripts/delete-user.mjs --restore <undo.json> [--apply] [target flags]';
+const { flags, positional } = parseArgs({ value: ['--repoint-to'], usage: USAGE });
+const uid = positional[0];
+const repointTo = flags['repoint-to'] ?? null;
+if (!uid && !flags.restore) fail(USAGE);
+if (uid && flags.restore) fail('--restore takes an undo file, not a uid');
 if (repointTo && repointTo === uid) fail('--repoint-to must be a different user');
 
-function loadEnv() {
-    const env = {};
-    for (const line of readFileSync(resolve(envFile), 'utf8').split('\n')) {
-        const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-        if (m) env[m[1]] = m[2].replace(/^"(.*)"$/, '$1').replace(/\\n/g, '\n');
-    }
-    return env;
-}
+const ctx = await connect(flags, { script: 'delete-user' });
 
-const env = loadEnv();
-const projectId = env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-if (!projectId) fail(`NEXT_PUBLIC_FIREBASE_PROJECT_ID missing from ${envFile}`);
-if (projectId === PROD_PROJECT && !allowProd) fail(`${envFile} points at ${PROD_PROJECT}; pass --allow-prod to continue`);
-
-let accessToken = null;
-let adminAuth = null;
-if (gcloudAccount) {
-    process.env.GOOGLE_APPLICATION_CREDENTIALS = join(homedir(), '.config/gcloud/legacy_credentials', gcloudAccount, 'adc.json');
-    initializeApp({ credential: applicationDefault(), projectId });
-    accessToken = execFileSync('gcloud', ['auth', 'print-access-token', `--account=${gcloudAccount}`], { encoding: 'utf8' }).trim();
+if (flags.restore) {
+    if (!(await restoreUndo(ctx, flags.restore))) await legacyRestore(flags.restore);
 } else {
-    initializeApp({
-        credential: cert({ projectId, clientEmail: env.FIREBASE_CLIENT_EMAIL, privateKey: env.FIREBASE_PRIVATE_KEY }),
-        projectId
-    });
-    const { getAuth } = await import('firebase-admin/auth');
-    adminAuth = getAuth();
+    await run();
 }
-
-async function authRequest(path, body) {
-    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/${path}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}`, 'x-goog-user-project': projectId, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-    });
-    const json = await res.json();
-    if (json.error) throw new Error(`${path}: ${json.error.message}`);
-    return json;
-}
-
-async function lookupAuth(id) {
-    if (adminAuth) {
-        try {
-            const u = await adminAuth.getUser(id);
-            return {
-                email: u.email,
-                displayName: u.displayName ?? null,
-                disabled: u.disabled,
-                emailVerified: u.emailVerified,
-                claims: u.customClaims ?? null,
-                lastSignIn: u.metadata.lastSignInTime
-            };
-        } catch (e) {
-            if (e.code === 'auth/user-not-found') return null;
-            throw e;
-        }
-    }
-    const r = await authRequest('accounts:lookup', { localId: [id] });
-    const u = r.users?.[0];
-    if (!u) return null;
-    return {
-        email: u.email,
-        displayName: u.displayName ?? null,
-        disabled: u.disabled ?? false,
-        emailVerified: u.emailVerified ?? false,
-        claims: u.customAttributes ? JSON.parse(u.customAttributes) : null,
-        lastSignIn: u.lastLoginAt ? new Date(Number(u.lastLoginAt)).toISOString() : null
-    };
-}
-
-async function deleteAuth(id) {
-    if (adminAuth) return adminAuth.deleteUser(id);
-    await authRequest('accounts:delete', { localId: id });
-}
-
-async function createAuth(id, record) {
-    const claims = typeof record.claims === 'string' ? JSON.parse(record.claims) : (record.claims ?? null);
-    const profile = {
-        email: record.email,
-        disabled: record.disabled ?? false,
-        emailVerified: record.emailVerified ?? false,
-        ...(record.displayName ? { displayName: record.displayName } : {})
-    };
-    if (adminAuth) {
-        await adminAuth.createUser({ uid: id, ...profile });
-        if (claims) await adminAuth.setCustomUserClaims(id, claims);
-        return;
-    }
-    await authRequest('accounts', { localId: id, ...profile });
-    if (claims) await authRequest('accounts:update', { localId: id, customAttributes: JSON.stringify(claims) });
-}
-
-// Firestore values that JSON cannot hold are tagged on the way out and rebuilt on the way in.
-function encode(value) {
-    if (value === undefined) return { _absent: true };
-    if (value instanceof Timestamp) return { _ts: [value.seconds, value.nanoseconds] };
-    if (value instanceof DocumentReference) return { _ref: value.path };
-    if (Array.isArray(value)) return value.map(encode);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)]));
-    return value;
-}
-
-function decode(value) {
-    if (Array.isArray(value)) return value.map(decode);
-    if (value && typeof value === 'object') {
-        if (value._absent === true) return FieldValue.delete();
-        if (Array.isArray(value._ts)) return new Timestamp(value._ts[0], value._ts[1]);
-        if (typeof value._ref === 'string') return db.doc(value._ref);
-        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decode(v)]));
-    }
-    return value;
-}
-
-function fieldAt(data, path) {
-    return path.split('.').reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), data);
-}
-
-const db = getFirestore();
-console.log(`project: ${projectId} (${envFile})`);
-console.log(`auth: ${gcloudAccount ? `gcloud ${gcloudAccount}` : 'env service account'}`);
-console.log(`mode: ${restoreFile ? `RESTORE${apply ? '' : ' dry-run'}` : apply ? 'APPLY' : 'dry-run'}`);
-
-if (restoreFile) await restore();
-else await run();
 
 async function run() {
-    const snap = await db.collection('Users').doc(uid).get();
-    const doc = snap.exists ? snap.data() : null;
-    const auth = await lookupAuth(uid);
+    const store = await loadCollections(ctx, ['Users', 'Donations', 'BulkDonations', 'Orders']);
+    const plan = new Plan(store);
+    const doc = plan.get('Users', uid) ?? null;
+    const auth = await ctx.auth.lookup(uid);
     console.log(`\nUsers/${uid}: ${doc ? `${doc.displayName} <${doc.email}> org=${doc.organization?.name ?? 'none'}` : 'MISSING'}`);
-    console.log(`Auth ${uid}: ${auth ? `${auth.email} claims=${JSON.stringify(auth.claims)} lastSignIn=${auth.lastSignIn}` : 'MISSING'}`);
+    console.log(`Auth ${uid}: ${auth ? `${auth.email} claims=${JSON.stringify(auth.claims)}` : 'MISSING'}`);
     if (!doc && !auth) fail('nothing to delete');
+    if (auth?.email) {
+        const others = await loginsWithEmail(ctx, auth.email, uid);
+        console.log(
+            others.length > 0
+                ? `   NOTE: ${others.length} other login(s) use ${auth.email}: ${others.map((u) => u.uid).join(', ')}; an undo of this run would be refused while that is so`
+                : `   ${auth.email} is used by no other login`
+        );
+    }
 
     const REFERENCES = [
-        ['Donations', 'requestor.id', 'person'],
-        ['Donations', 'distributor.id', 'person'],
+        ['Donations', 'requestor', 'person'],
+        ['Donations', 'distributor', 'person'],
         ['Donations', 'donorId', 'id'],
         ['BulkDonations', 'donorId', 'id'],
-        ['Orders', 'requestor.id', 'person']
+        ['Orders', 'requestor', 'person']
     ];
     const found = [];
-    for (const [collection, field, kind] of REFERENCES) {
-        const q = await db.collection(collection).where(field, '==', uid).get();
-        if (!q.empty) found.push({ collection, field, kind, docs: q.docs });
+    for (const [col, field, kind] of REFERENCES) {
+        for (const [id, data] of plan.all(col)) {
+            const value = kind === 'id' ? getPath(data, field) : getPath(data, `${field}.id`);
+            if (value === uid) found.push({ col, id, field, kind, data });
+        }
     }
-    const refSummary = found.map((f) => `${f.collection}.${f.field}: ${f.docs.length}`).join(', ');
 
-    const updates = new Map();
-    let addedItems = [];
     if (found.length === 0) {
         console.log('nothing references this user');
     } else if (!repointTo) {
-        fail(`records still reference this user (${refSummary}); pass --repoint-to <uid> to move them first`);
+        const counts = {};
+        for (const f of found) counts[`${f.col}.${f.field}`] = (counts[`${f.col}.${f.field}`] ?? 0) + 1;
+        fail(
+            `records still reference this user (${Object.entries(counts)
+                .map(([k, n]) => `${k}: ${n}`)
+                .join(', ')}); pass --repoint-to <uid> to move them first`
+        );
     } else {
-        const targetSnap = await db.collection('Users').doc(repointTo).get();
-        if (!targetSnap.exists) fail(`--repoint-to ${repointTo}: no Users doc`);
-        const target = targetSnap.data();
+        const target = plan.get('Users', repointTo);
+        if (!target) fail(`--repoint-to ${repointTo}: no Users doc`);
         if (!target.displayName || !target.email) fail(`--repoint-to ${repointTo}: Users doc has no displayName or email`);
         console.log(`\nmoving history to Users/${repointTo}: ${target.displayName} <${target.email}> org=${target.organization?.name ?? 'none'}`);
         if ((doc?.organization?.id ?? null) !== (target.organization?.id ?? null)) {
             console.log('   NOTE: the two users are on different organizations; organization snapshots on the moved records stay as they are');
         }
-        for (const { collection, field, kind, docs } of found) {
-            for (const d of docs) {
-                const path = `${collection}/${d.id}`;
-                const data = d.data();
-                const change = updates.get(path) ?? { ref: d.ref, data: {}, before: { modifiedAt: encode(data.modifiedAt) } };
-                const prefix = field.split('.')[0];
-                const next =
-                    kind === 'id'
-                        ? { [field]: repointTo }
-                        : { [`${prefix}.id`]: repointTo, [`${prefix}.name`]: target.displayName, [`${prefix}.email`]: target.email };
-                for (const [key, value] of Object.entries(next)) {
-                    change.data[key] = value;
-                    change.before[key] = encode(fieldAt(data, key));
-                }
-                updates.set(path, change);
-                console.log(`   ${path}${data.tagNumber ? ` (${data.tagNumber})` : ''}: ${field}`);
+        for (const { col, id, field, kind, data } of found) {
+            if (kind === 'id') plan.set(col, id, field, repointTo);
+            else {
+                plan.set(col, id, `${field}.id`, repointTo);
+                plan.set(col, id, `${field}.name`, target.displayName);
+                plan.set(col, id, `${field}.email`, target.email);
             }
+            console.log(`   ${col}/${id}${data.tagNumber ? ` (${data.tagNumber})` : ''}: ${field}`);
         }
-        const already = new Set((target.distributedItems ?? []).map((item) => item.id));
-        addedItems = (doc?.distributedItems ?? []).filter((item) => !already.has(item.id));
-        if (addedItems.length > 0) console.log(`   Users/${repointTo}: add ${addedItems.length} distributed item(s)`);
-        if (updates.size > 450) fail(`${updates.size} records to rewrite; too many for one batch`);
+        const items = doc?.distributedItems ?? [];
+        const live = items.filter((item) => plan.exists('Donations', item.id));
+        for (const item of items.filter((i) => !live.includes(i)))
+            console.log(`   skip distributed entry ${item.tagNumber ?? ''} ${item.id}: the item record no longer exists`);
+        const added = plan.addToArray('Users', repointTo, 'distributedItems', live, (item) => item.id);
+        if (added.length > 0) console.log(`   Users/${repointTo}: add ${added.length} distributed item(s)`);
     }
+    if (doc) plan.delete('Users', uid);
 
-    if (!apply) {
-        console.log(`\ndry-run complete; re-run with --apply to ${updates.size ? `rewrite ${updates.size} record(s) and ` : ''}delete`);
+    const writes = plan.writes();
+    console.log(`\nplanned: ${summarizeWrites(writes)}${auth ? '; Auth: 1 login deleted' : ''}`);
+    printWrites(writes);
+
+    if (!ctx.apply) {
+        console.log('\ndry-run complete; re-run with --apply to write');
         return;
     }
-
-    const backupDir = resolve('../thoughts/shared/backups');
-    mkdirSync(backupDir, { recursive: true });
-    const backupPath = join(backupDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-delete-user-${uid}-${projectId}.json`);
-    const backup = {
-        projectId,
-        uid,
-        users: doc ? encode(doc) : null,
-        auth,
-        repointTo,
-        changes: [...updates.entries()].map(([path, change]) => ({ path, before: change.before })),
-        addedItems
-    };
-    writeFileSync(backupPath, JSON.stringify(backup, null, 2));
-    console.log(`\nbackup written to ${backupPath}`);
-
-    if (updates.size > 0 || addedItems.length > 0) {
-        const batch = db.batch();
-        for (const { ref, data } of updates.values()) batch.update(ref, { ...data, modifiedAt: FieldValue.serverTimestamp() });
-        if (addedItems.length > 0) batch.update(db.collection('Users').doc(repointTo), { distributedItems: FieldValue.arrayUnion(...addedItems) });
-        await batch.commit();
-        console.log(`moved history on ${updates.size} record(s) to ${repointTo}`);
-    }
-
-    if (doc) {
-        await db.collection('Users').doc(uid).delete();
-        console.log('deleted Users doc');
-    }
-    if (auth) {
-        await deleteAuth(uid);
-        console.log('deleted Auth record');
-    }
-    console.log('done; no email was sent');
-    console.log(`undo with: node scripts/delete-user.mjs --restore ${backupPath} --apply`);
+    await applyPlan(ctx, uid, writes, {
+        auth: { deleted: auth ? [{ ...auth, uid }] : [] },
+        after: async () => {
+            if (auth) {
+                await ctx.auth.delete(uid);
+                console.log('deleted Auth record');
+            }
+            console.log('done; no email was sent');
+        }
+    });
 }
 
-async function restore() {
-    const backup = JSON.parse(readFileSync(resolve(restoreFile), 'utf8'));
-    if (backup.projectId !== projectId) fail(`backup is for ${backup.projectId}, ${envFile} points at ${projectId}`);
+async function legacyRestore(file) {
+    const backup = JSON.parse(readFileSync(resolve(file), 'utf8'));
+    if (backup.projectId !== ctx.projectId) fail(`backup is for ${backup.projectId}; this run targets ${ctx.projectId}`);
     if (!Array.isArray(backup.changes)) fail('this backup predates --restore; put the Users doc back by hand from its "users" field');
+    const db = ctx.db;
+    const decode = (value) => {
+        if (Array.isArray(value)) return value.map(decode);
+        if (value && typeof value === 'object') {
+            if (value._absent === true) return FieldValue.delete();
+            if (Array.isArray(value._ts)) return new Timestamp(value._ts[0], value._ts[1]);
+            if (typeof value._ref === 'string') return db.doc(value._ref);
+            return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decode(v)]));
+        }
+        return value;
+    };
     const id = backup.uid;
-    console.log(`\nundoing the removal of ${id} (${backup.users?.email ?? backup.auth?.email ?? 'no email recorded'})`);
-
+    console.log(`\nundoing the removal of ${id} (older backup format, no changed-since check)`);
     const batch = db.batch();
     let writes = 0;
     for (const { path, before } of backup.changes) {
@@ -309,29 +171,28 @@ async function restore() {
             console.log(`   Users/${backup.repointTo}: take back ${backup.addedItems.length} distributed item(s)`);
             batch.update(ref, { distributedItems: FieldValue.arrayRemove(...backup.addedItems) });
             writes++;
-        } else {
-            console.log(`   SKIP Users/${backup.repointTo}: no longer exists`);
         }
     }
     const userRef = db.collection('Users').doc(id);
-    const userExists = (await userRef.get()).exists;
-    if (backup.users && !userExists) {
+    if (backup.users && !(await userRef.get()).exists) {
         console.log(`   Users/${id}: recreate`);
         batch.set(userRef, decode(backup.users));
         writes++;
-    } else if (backup.users) {
-        console.log(`   SKIP Users/${id}: already exists`);
     }
-    const authNow = await lookupAuth(id);
-    const recreateAuth = backup.auth && !authNow;
-    if (recreateAuth) console.log(`   Auth ${id}: recreate ${backup.auth.email} claims=${JSON.stringify(backup.auth.claims)} (no password)`);
-    else if (backup.auth) console.log(`   SKIP Auth ${id}: already exists`);
-
-    if (!apply) {
+    const recreateAuth = backup.auth && !(await ctx.auth.lookup(id));
+    if (recreateAuth) {
+        const holders = await loginsWithEmail(ctx, backup.auth.email, id);
+        if (holders.length > 0) fail(`\nrestore blocked: ${backup.auth.email} now belongs to ${holders.map((u) => u.uid).join(', ')}; nothing was written`);
+        console.log(`   Auth ${id}: recreate ${backup.auth.email} (no password)`);
+    }
+    if (!ctx.apply) {
         console.log('\nrestore dry-run complete; re-run with --apply to write');
         return;
     }
+    if (recreateAuth) {
+        const claims = typeof backup.auth.claims === 'string' ? JSON.parse(backup.auth.claims) : (backup.auth.claims ?? null);
+        await ctx.auth.create({ ...backup.auth, uid: id, claims });
+    }
     if (writes > 0) await batch.commit();
-    if (recreateAuth) await createAuth(id, backup.auth);
-    console.log(`\nrestored${recreateAuth ? '; the login has no password until the person uses "Forgot password"' : ''}`);
+    console.log('\nrestored');
 }
