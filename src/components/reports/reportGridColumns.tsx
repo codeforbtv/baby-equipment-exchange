@@ -158,16 +158,37 @@ export function buildRequestorOptions(users: IUser[], donations: Donation[]): Re
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// Donors are not user accounts and have no uid, so identity keys off email with a name fallback.
-export function extractUniqueDonors(donations: Donation[]): { name: string; email: string }[] {
-    const map = new Map<string, { name: string; email: string }>();
-    for (const d of donations) {
-        const key = d.donorEmail || d.donorName;
-        if (key && !map.has(key)) {
-            map.set(key, { name: d.donorName ?? '', email: d.donorEmail ?? '' });
-        }
+export interface DonorOption {
+    name: string;
+    email: string;
+}
+
+// Organizations submit donations for different people through one inbox. Compare both
+// fields without changing the original values shown in report rows and exports.
+export function donorKey(name: string, email: string): string {
+    return JSON.stringify([(name ?? '').trim().toLowerCase(), (email ?? '').trim().toLowerCase()]);
+}
+
+export function createDonorFilter(options: DonorOption[]) {
+    const keys = new Set(options.map((option) => donorKey(option.name, option.email)));
+    return (row: ReportRow) => keys.size === 0 || keys.has(donorKey(row.donorName, row.donorEmail));
+}
+
+export function uniqueDonorOptions(options: DonorOption[]): DonorOption[] {
+    const map = new Map<string, DonorOption>();
+    for (const option of options) {
+        const name = (option.name ?? '').trim();
+        const email = typeof option.email === 'string' ? option.email.trim() : '';
+        if (!name && !email) continue;
+        const key = donorKey(name, email);
+        if (!map.has(key)) map.set(key, { name, email });
     }
-    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(map.values());
+}
+
+export function extractUniqueDonors(donations: Donation[]): DonorOption[] {
+    const options = donations.map((d) => ({ name: d.donorName, email: d.donorEmail }));
+    return uniqueDonorOptions(options).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const PAGE_SIZE_STEPS = [25, 50, 100, 250, 500];

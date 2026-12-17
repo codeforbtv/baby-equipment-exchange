@@ -45,13 +45,17 @@ import dayjs, { Dayjs } from 'dayjs';
 import {
     allStatuses,
     buildColumnVisibilityModel,
+    createDonorFilter,
     dateFilterFields,
+    donorKey,
+    DonorOption,
     pageSizeOptionsFor,
     ReportPreset,
     ReportRow,
     ReportType,
     reportGridColumns,
-    RequestorOption
+    RequestorOption,
+    uniqueDonorOptions
 } from './reportGridColumns';
 import ColumnOrderDialog from './ColumnOrderDialog';
 import ReportColumnsPanel from './ReportColumnsPanel';
@@ -194,7 +198,7 @@ type ReportGridProps = {
     rows: ReportRow[];
     organizations: { id: string; name: string }[];
     requestors: RequestorOption[];
-    donors: { name: string; email: string }[];
+    donors: DonorOption[];
     isLoading: boolean;
 };
 
@@ -212,7 +216,7 @@ const ReportGrid = (props: ReportGridProps) => {
     const [statusFilter, setStatusFilter] = useState<string[]>(savedView?.statusFilter ?? preset.defaultStatuses);
     const [orgFilter, setOrgFilter] = useState<string[]>(savedView?.orgFilter ?? []);
     const [requestorFilter, setRequestorFilter] = useState<RequestorOption[]>(savedView?.requestorFilter ?? []);
-    const [donorFilter, setDonorFilter] = useState<{ name: string; email: string }[]>(savedView?.donorFilter ?? []);
+    const [donorFilter, setDonorFilter] = useState<DonorOption[]>(() => uniqueDonorOptions(savedView?.donorFilter ?? []));
     const [dateField, setDateField] = useState<string>(savedView?.dateField ?? 'createdAt');
     const [dateFrom, setDateFrom] = useState<Dayjs | null>(savedView?.dateFrom ? dayjs(savedView.dateFrom) : null);
     const [dateTo, setDateTo] = useState<Dayjs | null>(savedView?.dateTo ? dayjs(savedView.dateTo) : null);
@@ -266,7 +270,7 @@ const ReportGrid = (props: ReportGridProps) => {
         setStatusFilter(state.statusFilter ?? preset.defaultStatuses);
         setOrgFilter(state.orgFilter ?? []);
         setRequestorFilter(state.requestorFilter ?? []);
-        setDonorFilter(state.donorFilter ?? []);
+        setDonorFilter(uniqueDonorOptions(state.donorFilter ?? []));
         setDateField(state.dateField ?? 'createdAt');
         setDateFrom(state.dateFrom ? dayjs(state.dateFrom) : null);
         setDateTo(state.dateTo ? dayjs(state.dateTo) : null);
@@ -352,20 +356,18 @@ const ReportGrid = (props: ReportGridProps) => {
 
     // Several orgs exist as duplicate docs under the same name; filtering is by name, so
     // the dropdown would otherwise show the same option twice.
-    const orgOptions = useMemo(
-        () => [...new Set(organizations.map((org) => org.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-        [organizations]
-    );
+    const orgOptions = useMemo(() => [...new Set(organizations.map((org) => org.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [organizations]);
 
     const filteredRows = useMemo(() => {
         const fromDate = dateFrom ? dateFrom.startOf('day').toDate() : null;
         const toDate = dateTo ? dateTo.endOf('day').toDate() : null;
+        const matchesDonor = createDonorFilter(donorFilter);
         return rows.filter((row) => {
             if (preset.requireRequestor && !row.requestorId) return false;
             if (statusFilter.length > 0 && !statusFilter.includes(row.status)) return false;
             if (orgFilter.length > 0 && !orgFilter.includes(row.orgName)) return false;
             if (requestorFilter.length > 0 && !requestorFilter.some((r) => r.id === row.requestorId)) return false;
-            if (donorFilter.length > 0 && !donorFilter.some((d) => (d.email ? d.email === row.donorEmail : d.name === row.donorName))) return false;
+            if (!matchesDonor(row)) return false;
             if (fromDate || toDate) {
                 const value = row[dateField as keyof ReportRow] as Date | null;
                 if (!value) return false;
@@ -585,7 +587,7 @@ const ReportGrid = (props: ReportGridProps) => {
                             ListboxProps={filterListboxProps}
                             options={donors}
                             getOptionLabel={(option) => (option.email ? `${option.name} (${option.email})` : option.name)}
-                            isOptionEqualToValue={(option, value) => (option.email || option.name) === (value.email || value.name)}
+                            isOptionEqualToValue={(option, value) => donorKey(option.name, option.email) === donorKey(value.name, value.email)}
                             value={donorFilter}
                             onChange={(event, newValue) => setDonorFilter(newValue)}
                             renderInput={(params) => (
@@ -608,7 +610,7 @@ const ReportGrid = (props: ReportGridProps) => {
                             renderTags={(value, getTagProps) =>
                                 value.map((option, index) => {
                                     const { key, ...tagProps } = getTagProps({ index });
-                                    return <Chip key={key} size="small" label={option.name} {...tagProps} />;
+                                    return <Chip key={key} size="small" label={option.name || option.email} {...tagProps} />;
                                 })
                             }
                         />

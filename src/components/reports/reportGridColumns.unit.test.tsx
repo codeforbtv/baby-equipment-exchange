@@ -7,10 +7,12 @@ import { IUser } from '@/models/user';
 import {
     buildRequestorOptions,
     buildRows,
+    createDonorFilter,
     extractUniqueDonors,
     extractUniqueRequestors,
     OrgNameById,
     REPORT_PRESETS,
+    uniqueDonorOptions,
     UserLookup,
     UserOrgLookup
 } from './reportGridColumns';
@@ -136,6 +138,42 @@ describe('extractUniqueRequestors / extractUniqueDonors', () => {
             { name: '', email: 'd@x.org' },
             { name: 'Zoe', email: 'z@x.org' }
         ]);
+    });
+
+    test('a donor can find both swings without including someone else using the same inbox', () => {
+        const donations = [
+            makeDonation({ tagNumber: 'SWI 34', donorName: 'Anon', donorEmail: 'info@example.org' }),
+            makeDonation({ tagNumber: 'SWI 35', donorName: 'Sam Lee', donorEmail: 'Info@example.org' }),
+            makeDonation({ tagNumber: 'SWI 36', donorName: ' sam lee ', donorEmail: 'info@example.org ' }),
+            makeDonation({ tagNumber: 'SWI 37', donorName: 'Sam Lee', donorEmail: 'other@example.org' })
+        ];
+        const options = extractUniqueDonors(donations);
+        expect(options).toHaveLength(3);
+        const sam = options.find((option) => option.name === 'Sam Lee' && option.email.toLowerCase() === 'info@example.org')!;
+        const rows = buildRows(donations).filter(createDonorFilter([sam]));
+        expect(rows.map((row) => row.tagNumber)).toEqual(['SWI 35', 'SWI 36']);
+        expect(rows.map((row) => row.donorEmail)).toEqual(['Info@example.org', 'info@example.org ']);
+    });
+
+    test('saved selections collapse case variants and still support multiple donors', () => {
+        const selected = uniqueDonorOptions([
+            { name: 'Pat', email: ' Contact@x.org' },
+            { name: 'pat ', email: 'contact@x.org' },
+            { name: 'Lee', email: 'contact@x.org' }
+        ]);
+        expect(selected).toHaveLength(2);
+        const rows = buildRows(['Pat', 'Lee', 'Anon'].map((donorName) => makeDonation({ donorName, donorEmail: 'contact@x.org' })));
+        expect(rows.filter(createDonorFilter(selected)).map((row) => row.donorName)).toEqual(['Pat', 'Lee']);
+        expect(rows.filter(createDonorFilter([]))).toEqual(rows);
+    });
+
+    test('missing email falls back to the trimmed name and whitespace alone is skipped', () => {
+        const donations = [
+            makeDonation({ donorName: ' Pat ', donorEmail: '  ' }),
+            makeDonation({ donorName: 'pat', donorEmail: undefined }),
+            makeDonation({ donorName: '  ', donorEmail: ' ' })
+        ];
+        expect(extractUniqueDonors(donations)).toEqual([{ name: 'Pat', email: '' }]);
     });
 
     test('donor with neither name nor email is skipped', () => {
